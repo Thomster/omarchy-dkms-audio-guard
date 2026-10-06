@@ -69,6 +69,8 @@ script.
 
 Modeled on [omarchy-nvidia-dkms-guard](https://github.com/Thomster/omarchy-nvidia-dkms-guard),
 which does the same for the NVIDIA DKMS driver.
+[omarchy-amdgpu-guard](https://github.com/Thomster/omarchy-amdgpu-guard) uses the same
+pattern to watch the AMD graphics stack.
 
 ## Changelog
 
