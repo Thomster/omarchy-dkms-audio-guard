@@ -23,6 +23,7 @@ Item {
   readonly property string stateDir: Quickshell.env("XDG_RUNTIME_DIR") + "/omarchy/indicators"
   readonly property string neededMarker: stateDir + "/dkms-audio-guard-notified-needed"
   readonly property string stagedMarker: stateDir + "/dkms-audio-guard-notified-staged"
+  readonly property string missingMarker: stateDir + "/dkms-audio-guard-notified-missing"
 
   function runCheck() {
     if (checkProcess.running) return
@@ -51,6 +52,10 @@ Item {
         root.notifyOnce(root.stagedMarker,
           "Speaker driver rebuilt",
           "The rebuilt snd_hda_macbookpro module takes effect after a reboot: systemctl reboot")
+      } else if (exitCode === 3) {
+        root.notifyOnce(root.missingMarker,
+          "Speaker driver not installed",
+          "This Mac's speakers need the snd_hda_macbookpro driver, which isn't registered with dkms. See Installing the driver in the README: https://github.com/Thomster/omarchy-dkms-audio-guard")
       }
     }
   }
