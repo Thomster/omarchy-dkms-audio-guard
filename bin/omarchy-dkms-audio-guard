@@ -4,7 +4,7 @@
 # Watches an out-of-tree audio codec driver that is built with dkms --
 # by default snd_hda_macbookpro, which replaces the stock
 # snd_hda_codec_cs8409 so the speakers of Intel Macs with a Cirrus Logic
-# CS8409 codec (e.g. iMac19,1) work at all. With the stock module the
+# CS8409 codec (e.g. iMac18,3 and iMac19,1) work at all. With the stock module the
 # speakers are silent (speaker_outs=0).
 #
 # The driver has to be rebuilt for every kernel update, and that rebuild
@@ -14,7 +14,7 @@
 # itself still "succeeds", and you only find out after the reboot when
 # the speakers are silent again.
 #
-# Three failure modes are checked:
+# Four failure modes are checked:
 #
 #   1. An installed kernel has no dkms build of the driver. This includes
 #      a freshly installed kernel you haven't booted yet, which is the
@@ -24,13 +24,16 @@
 #      nothing at all), even though the build predates this boot.
 #   3. The build was (re)installed during this boot, so the old module is
 #      still loaded. That one just needs a reboot.
+#   4. The driver isn't registered with dkms at all, on a Mac whose codec
+#      needs it (a fresh install). This script doesn't install it; see
+#      "Installing the driver" in the README.
 #
 # This script only detects and reports. With root it runs `dkms install`
 # for the kernels that are missing the build -- nothing else, and never
 # rmmod/modprobe on a live audio stack.
 #
 # Usage:
-#   omarchy-dkms-audio-guard --check [--quiet]   # read-only; exit 0 = fine, 1 = needs fix, 2 = reboot to finish
+#   omarchy-dkms-audio-guard --check [--quiet]   # read-only; exit 0 = fine, 1 = needs fix, 2 = reboot to finish, 3 = driver not installed
 #   sudo omarchy-dkms-audio-guard [--force]      # dkms install for every kernel missing the build
 #
 # Override the watched driver with environment variables if you reuse this
@@ -51,10 +54,11 @@ usage() {
   cat <<USAGE
 Usage:
   omarchy-dkms-audio-guard --check [--quiet]
-      Read-only. Exit 0 = nothing to do (driver not installed via dkms at
-      all, or built for every installed kernel and loaded). Exit 1 = a fix
+      Read-only. Exit 0 = nothing to do (built for every installed kernel
+      and loaded, or this machine doesn't need the driver). Exit 1 = a fix
       is needed. Exit 2 = the build is in place but only takes effect
-      after a reboot.
+      after a reboot. Exit 3 = this Mac needs the driver, but it isn't
+      registered with dkms.
 
   sudo omarchy-dkms-audio-guard [--force]
       Runs 'dkms install $DKMS_NAME/<version> -k <kernel>' for every
@@ -102,6 +106,37 @@ installed_kernels() {
 
 kernel_pkgbase() { cat "/lib/modules/$1/pkgbase" 2>/dev/null; }
 
+# Codec subsystem IDs that snd_hda_macbookpro has setup code for. The
+# iMac18,3 (2017) and iMac19,1 (2019) share 0x106b1000, so the codec alone
+# can't tell them apart, and doesn't need to: the driver treats them alike.
+APPLE_CS8409_IDS="0x106b0e00 0x106b0f00 0x106b1000 0x106b3300 0x106b3600 0x106b3900"
+
+# Subsystem ID of a CS8409 codec that needs the driver, empty if there is
+# none. PROC_ASOUND is only overridden for testing.
+codec_needing_driver() {
+  local file id
+  [[ "$DKMS_NAME" == snd_hda_macbookpro ]] || return 0
+  for file in "${PROC_ASOUND:-/proc/asound}"/card*/codec#*; do
+    grep -qi '^Vendor Id: 0x10138409' "$file" 2>/dev/null || continue
+    id=$(sed -n 's/^Subsystem Id: //p' "$file" | head -1)
+    [[ " $APPLE_CS8409_IDS " == *" ${id,,} "* ]] && { echo "$id"; return 0; }
+  done
+  return 0
+}
+
+# Reports an unregistered driver. Returns 3 if this machine needs it.
+report_unregistered() {
+  local id
+  id=$(codec_needing_driver)
+  if [[ -z "$id" ]]; then
+    log "$DKMS_NAME isn't registered with dkms, and no codec here needs it. Nothing to do."
+    return 0
+  fi
+  log "$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo "This machine") has a CS8409 codec ($id) that needs $DKMS_NAME for its speakers, but the driver isn't registered with dkms."
+  log "Install it first: see \"Installing the driver\" in https://github.com/Thomster/omarchy-dkms-audio-guard"
+  return 3
+}
+
 dkms_installed_for() {
   dkms status -m "$DKMS_NAME" -k "$1" 2>/dev/null | grep -q ": installed"
 }
@@ -141,8 +176,8 @@ run_check() {
   local version k missing
   version=$(dkms_version)
   if [[ -z "$version" ]]; then
-    log "$DKMS_NAME isn't registered with dkms. Nothing to check."
-    return 0
+    report_unregistered
+    return
   fi
 
   missing=$(kernels_missing_build)
@@ -203,8 +238,8 @@ run_fix() {
   local version kernels k failed=0 did_running=0
   version=$(dkms_version)
   if [[ -z "$version" ]]; then
-    log "$DKMS_NAME isn't registered with dkms. Nothing to fix."
-    exit 0
+    report_unregistered
+    exit
   fi
 
   if (( FORCE )); then
@@ -216,6 +251,13 @@ run_fix() {
     log "$DKMS_NAME/$version is installed for every installed kernel and --force wasn't given. Nothing to do."
     log "(If a reboot is pending, check with: $0 --check)"
     exit 0
+  fi
+
+  # Without wget the driver's PRE_BUILD step can't fetch the sources, and
+  # may still exit 0, so the build fails later with an unrelated make error.
+  if [[ "$DKMS_NAME" == snd_hda_macbookpro ]] && ! command -v wget >/dev/null; then
+    log "wget is missing, and the $DKMS_NAME build needs it. Install it first: sudo pacman -S wget"
+    exit 1
   fi
 
   log "Note: building $DKMS_NAME downloads the matching kernel sources (~150 MB) from cdn.kernel.org."

@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "dkms-audio-guard",
   "name": "DKMS Audio Guard",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Claude Code / Thomas Alt",
-  "description": "Detects an installed kernel without a DKMS build of the snd_hda_macbookpro speaker driver (before or after the reboot), or the stock codec driver loaded instead, and notifies you to run the bundled fix. No bar icon.",
+  "description": "Detects an installed kernel without a DKMS build of the snd_hda_macbookpro speaker driver (before or after the reboot), the stock codec driver loaded instead, or the driver not installed at all, and notifies you to run the bundled fix. No bar icon.",
   "kinds": [
     "service"
   ],
